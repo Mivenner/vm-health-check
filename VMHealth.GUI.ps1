@@ -26,7 +26,7 @@ $ui.lblAdmin.Text = $(if (Test-HcAdmin) { 'Amministratore: si'' (tutti i control
 $ui.txtOut.Text = Join-Path ([Environment]::GetFolderPath('Desktop')) 'HealthCheck'
 $ui.txtTecnico.Text = $env:USERNAME
 
-$script:Sync = [hashtable]::Synchronized(@{ Log = (New-Object System.Collections.Concurrent.ConcurrentQueue[string]); Percent = 0.0; Status = ''; Done = $false; Error = $null; Html = $null; Pdf = $null; Check = $null })
+$script:Sync = [hashtable]::Synchronized(@{ Log = (New-Object System.Collections.Concurrent.ConcurrentQueue[string]); Percent = 0.0; Status = ''; Done = $false; Error = $null; Html = $null; Pdf = $null; PdfError = $null; Check = $null; Cancel = $false })
 $script:AllLog = New-Object System.Collections.ArrayList
 $Timer = New-Object System.Windows.Threading.DispatcherTimer; $Timer.Interval = [TimeSpan]::FromMilliseconds(250)
 $Timer.Add_Tick({
@@ -34,19 +34,19 @@ $Timer.Add_Tick({
     while ($script:Sync.Log.TryDequeue([ref]$line)) { [void]$ui.lstLog.Items.Add($line); [void]$script:AllLog.Add($line); $ui.lstLog.ScrollIntoView($line) }
     $ui.progressBar.Value = [double]$script:Sync.Percent; $ui.lblStatus.Text = [string]$script:Sync.Status
     if ($script:Sync.Done) {
-        $Timer.Stop(); $ui.btnStart.IsEnabled = $true
+        $Timer.Stop(); $ui.btnStart.IsEnabled = $true; $ui.btnCancel.IsEnabled = $false
         $script:LogPath = $null
         foreach ($lf in @((Join-Path $ui.txtOut.Text.Trim() 'HealthCheck_ultimo.log'), (Join-Path $env:TEMP 'vmhc_last.log'))) { try { New-Item -ItemType Directory -Path (Split-Path -Parent $lf) -Force | Out-Null; Set-Content -LiteralPath $lf -Value $script:AllLog.ToArray() -Encoding UTF8; $script:LogPath = $lf; break } catch {} }
         $ui.btnOpenFolder.IsEnabled = $true
         if ($script:Sync.Error) { $ui.lblResult.Text = 'Errore - log salvato in: ' + $script:LogPath; try { Start-Process notepad.exe -ArgumentList ('"' + $script:LogPath + '"') } catch {}; return }
         $c = $script:Sync.Check
-        $ui.lblResult.Text = ("Stato: {0}  -  {1} critici, {2} avvisi, {3} ok" -f $c.Semaforo, $c.Critici, $c.Avvisi, $c.Ok)
+        $ui.lblResult.Text = ("Stato: {0}  -  {1} critici, {2} avvisi, {3} ok, {4} N/D{5}" -f $c.Semaforo, $c.Critici, $c.Avvisi, $c.Ok, $c.NonDeterminabili, $(if ($script:Sync.PdfError) { ' - PDF NON CREATO' } else { '' }))
         $ui.btnOpenHtml.IsEnabled = [bool]$script:Sync.Html; $ui.btnOpenPdf.IsEnabled = [bool]$script:Sync.Pdf; $ui.btnOpenFolder.IsEnabled = $true
     }
 })
 $ui.btnStart.Add_Click({
-    $ui.lstLog.Items.Clear(); $script:AllLog.Clear(); $ui.lblResult.Text = ''; $ui.btnStart.IsEnabled = $false; $ui.btnOpenHtml.IsEnabled = $false; $ui.btnOpenPdf.IsEnabled = $false
-    $script:Sync.Done = $false; $script:Sync.Error = $null; $script:Sync.Html = $null; $script:Sync.Pdf = $null; $script:Sync.Percent = 0
+    $ui.lstLog.Items.Clear(); $script:AllLog.Clear(); $ui.lblResult.Text = ''; $ui.btnStart.IsEnabled = $false; $ui.btnCancel.IsEnabled = $true; $ui.btnOpenHtml.IsEnabled = $false; $ui.btnOpenPdf.IsEnabled = $false
+    $script:Sync.Done = $false; $script:Sync.Error = $null; $script:Sync.Html = $null; $script:Sync.Pdf = $null; $script:Sync.PdfError = $null; $script:Sync.Check = $null; $script:Sync.Cancel = $false; $script:Sync.Percent = 0
     $rs = [runspacefactory]::CreateRunspace(); $rs.ApartmentState = 'STA'; $rs.Open()
     $rs.SessionStateProxy.SetVariable('Sync', $script:Sync); $rs.SessionStateProxy.SetVariable('EngineText', $EngineText)
     $rs.SessionStateProxy.SetVariable('Opts', @{ Deep = [bool]$ui.chkDeep.IsChecked; Pdf = [bool]$ui.chkPdf.IsChecked; Out = $ui.txtOut.Text.Trim(); Cliente = $ui.txtCliente.Text.Trim(); Tecnico = $ui.txtTecnico.Text.Trim(); Logo = $LogoB64 })
@@ -56,12 +56,12 @@ $ui.btnStart.Add_Click({
             Import-Module (New-Module -Name 'VMHealth.Engine' -ScriptBlock ([scriptblock]::Create($EngineText))) -Force
             Initialize-HcCallbacks -OnLog { param($l, $m) $Sync.Log.Enqueue(("[{0,-4}] {1}" -f $l, $m)) } -OnProgress { param($p, $s) $Sync.Percent = $p; $Sync.Status = $s }
             $fase = 'controlli'
-            $c = Invoke-HcCheck -Deep $Opts.Deep
+            $c = Invoke-HcCheck -Deep $Opts.Deep -CancelFlag $Sync -TimeoutSecondi 1200
             $Sync.Check = $c
             $fase = 'scrittura report HTML'; $Sync.Status = 'Scrittura report...'
             $Sync.Html = Export-HcReport -Check $c -OutFolder $Opts.Out -Tecnico $Opts.Tecnico -Cliente $Opts.Cliente -LogoBase64 $Opts.Logo
             $Sync.Log.Enqueue('[OK  ] Report: ' + $Sync.Html)
-            if ($Opts.Pdf) { $fase = 'creazione PDF'; $Sync.Status = 'Creazione PDF...'; try { $Sync.Pdf = Export-HcPdf -HtmlPath $Sync.Html } catch { $Sync.Log.Enqueue('[WARN] PDF non creato: ' + $_.Exception.Message) } }
+            if ($Opts.Pdf) { $fase = 'creazione PDF'; $Sync.Status = 'Creazione PDF...'; try { $Sync.Pdf = Export-HcPdf -HtmlPath $Sync.Html; $Sync.Log.Enqueue('[OK  ] PDF: ' + $Sync.Pdf) } catch { $Sync.PdfError = $_.Exception.Message; $Sync.Log.Enqueue('[ERR ] PDF NON CREATO: ' + $Sync.PdfError) } }
             $Sync.Status = 'Report: ' + $Sync.Html
         } catch {
             $Sync.Error = ('Fase "' + $fase + '": ' + $_.Exception.Message)
@@ -75,6 +75,7 @@ $ui.btnStart.Add_Click({
     })
     [void]$ps.BeginInvoke(); $Timer.Start()
 })
+$ui.btnCancel.Add_Click({ $script:Sync.Cancel = $true; $ui.btnCancel.IsEnabled = $false; $ui.lblStatus.Text = 'Annullamento richiesto: attendo la fine del controllo in corso...' })
 $ui.btnBrowse.Add_Click({ $d = New-Object System.Windows.Forms.FolderBrowserDialog; if ($d.ShowDialog() -eq 'OK') { $ui.txtOut.Text = $d.SelectedPath } })
 $ui.btnOpenHtml.Add_Click({ if ($script:Sync.Html) { Start-Process $script:Sync.Html } })
 $ui.btnOpenPdf.Add_Click({ if ($script:Sync.Pdf) { Start-Process $script:Sync.Pdf } })

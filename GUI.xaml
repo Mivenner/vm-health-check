@@ -40,11 +40,12 @@
                 <ProgressBar Name="progressBar" Grid.Row="2" Height="14" Minimum="0" Maximum="100" Foreground="#38D6FF" Background="#0B1730" BorderBrush="#1E3560"/>
             </Grid>
         </Border>
-        <Grid Grid.Row="3" Margin="0,12,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+        <Grid Grid.Row="3" Margin="0,12,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
             <TextBlock Name="lblResult" VerticalAlignment="Center" FontSize="15" FontWeight="SemiBold"/>
-            <Button Name="btnOpenHtml" Grid.Column="1" Content="Apri report" IsEnabled="False" Margin="0,0,8,0"/>
-            <Button Name="btnOpenPdf" Grid.Column="2" Content="Apri PDF" IsEnabled="False" Margin="0,0,8,0"/>
-            <Button Name="btnOpenFolder" Grid.Column="3" Content="Apri cartella" IsEnabled="False"/>
+            <Button Name="btnCancel" Grid.Column="1" Content="Annulla" IsEnabled="False" Margin="0,0,8,0"/>
+            <Button Name="btnOpenHtml" Grid.Column="2" Content="Apri report" IsEnabled="False" Margin="0,0,8,0"/>
+            <Button Name="btnOpenPdf" Grid.Column="3" Content="Apri PDF" IsEnabled="False" Margin="0,0,8,0"/>
+            <Button Name="btnOpenFolder" Grid.Column="4" Content="Apri cartella" IsEnabled="False"/>
         </Grid>
     </Grid>
 </Window>
