@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS  Crea un UNICO file .cmd portatile (nessuna installazione, nessuna compilazione) che contiene tutto il tool.
-           Al doppio clic chiede l'elevazione, si estrae in %LOCALAPPDATA%\vmtechnology\<nome>-<versione> e avvia l'interfaccia.
+           Al doppio clic si estrae senza imporre l'elevazione (admin consigliato), in %LOCALAPPDATA%\vmtechnology\<nome>-<versione> e avvia l'interfaccia.
 .EXAMPLE   .\Make-Portable.ps1                      # crea dist\<Nome>_Portable.cmd
 #>
 param([string]$Version = '', [string]$OutDir = '')
@@ -14,7 +14,7 @@ if (-not $OutDir) { $OutDir = Join-Path $src 'dist' }
 New-Item -ItemType Directory -Path $OutDir -Force | Out-Null
 $stage = Join-Path ([IO.Path]::GetTempPath()) ("vmportable_" + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $stage | Out-Null
-Get-ChildItem -LiteralPath $src -File | Where-Object { $_.Extension -in '.ps1', '.psm1', '.xaml', '.png', '.ico', '.md' -and $_.Name -notin 'Build.ps1', 'Make-Portable.ps1' } | Copy-Item -Destination $stage
+Get-ChildItem -LiteralPath $src -File | Where-Object { ($_.Extension -in '.ps1', '.psm1', '.xaml', '.png', '.ico', '.md' -or $_.Name -eq 'LICENSE') -and $_.Name -notin 'Build.ps1', 'Make-Portable.ps1' } | Copy-Item -Destination $stage
 if (Test-Path (Join-Path $src 'Profili')) { Copy-Item (Join-Path $src 'Profili') $stage -Recurse }
 $zip = "$stage.zip"
 Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip -Force
@@ -22,8 +22,6 @@ $b64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes($zip))
 Remove-Item $stage -Recurse -Force; Remove-Item $zip -Force
 $ps = @(
     '$s=$env:VMSELF'
-    '$adm=([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)'
-    'if(-not $adm){try{Start-Process -FilePath $s -Verb RunAs}catch{};exit}'
     '$t=[IO.File]::ReadAllText($s)'
     '$m=[string]::Concat(''::PAY'',''LOAD::'')'
     '$b=$t.Substring($t.LastIndexOf($m)+$m.Length).Trim()'
@@ -35,4 +33,5 @@ $ps = @(
 $cmd = "@echo off`r`nrem $name $Version - versione portatile a file singolo (vm technology). Doppio clic per avviare.`r`nset `"VMSELF=%~f0`"`r`npowershell.exe -NoProfile -ExecutionPolicy Bypass -STA -Command `"$ps`"`r`nexit /b`r`n::PAYLOAD::`r`n$b64`r`n"
 $out = Join-Path $OutDir ("{0}_Portable.cmd" -f $name)
 [IO.File]::WriteAllText($out, $cmd, [Text.Encoding]::ASCII)
-Write-Host ("[+] {0} ({1:N0} KB)" -f $out, ((Get-Item $out).Length / 1KB))
+$h = (Get-FileHash -LiteralPath $out -Algorithm SHA256).Hash.ToLowerInvariant(); [IO.File]::WriteAllText($out + '.sha256', ($h + '  ' + [IO.Path]::GetFileName($out) + "`n"), [Text.Encoding]::ASCII)
+Write-Host ("[+] {0} ({1:N0} KB) SHA256 {2}" -f $out, ((Get-Item $out).Length / 1KB), $h)
