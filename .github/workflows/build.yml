@@ -1,14 +1,11 @@
 name: Build VM Health Check
-
 on:
   push:
     branches: [ main ]
     tags: [ 'v*' ]
   workflow_dispatch:
-
 permissions:
   contents: write
-
 jobs:
   build:
     runs-on: windows-latest
@@ -17,7 +14,9 @@ jobs:
       - name: Verifica sintassi
         shell: pwsh
         run: .\Tests\Test-Syntax.ps1
-
+      - name: Test classificazioni
+        shell: pwsh
+        run: .\Tests\Test-Classificazioni.ps1
       - name: Test funzionale
         shell: pwsh
         run: |
@@ -37,11 +36,19 @@ jobs:
         shell: powershell
         run: |
           Set-ExecutionPolicy -Scope Process Bypass -Force
-          $v = if ($env:GITHUB_REF -like 'refs/tags/v*') { $env:GITHUB_REF.Substring(11) } else { '1.0.' + $env:GITHUB_RUN_NUMBER }
+          $m = Select-String -LiteralPath VMHealth.Engine.psm1 -Pattern "Version\s*=\s*'([0-9.]+)'" | Select-Object -First 1
+          $v = $m.Matches[0].Groups[1].Value
+          if ($env:GITHUB_REF -like 'refs/tags/v*' -and $env:GITHUB_REF.Substring(11) -ne $v) { throw "Tag $($env:GITHUB_REF) diverso dalla versione del motore $v" }
           .\Build.ps1 -Version $v
           Copy-Item "dist\VMHealthCheck_Portable_$v.zip" dist\VMHealthCheck_Portable.zip -Force
           Get-ChildItem dist\VMHealthCheck_Setup_*.exe | Select-Object -First 1 | Copy-Item -Destination dist\VMHealthCheck_Setup.exe -Force
           .\Make-Portable.ps1 -Version $v
+          foreach ($f in 'VMHealthCheck_Portable.zip', 'VMHealthCheck_Setup.exe', 'VMHealthCheck_Portable.cmd') {
+            $path = Join-Path dist $f
+            $h = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
+            [IO.File]::WriteAllText($path + '.sha256', ($h + '  ' + $f + "`n"), [Text.Encoding]::ASCII)
+          }
+          Get-ChildItem dist\*.sha256 | ForEach-Object { Get-Content $_.FullName }
           "VERSIONE=$v" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
       - name: Carica artefatti
         uses: actions/upload-artifact@v4
@@ -52,6 +59,7 @@ jobs:
             dist/VMHealthCheck_Portable_*.zip
             dist/VMHealthCheck_Portable.cmd
             dist/VMHealthCheck_Setup_*.exe
+            dist/*.sha256
       - name: Tag "latest"
         if: github.ref == 'refs/heads/main'
         shell: pwsh
@@ -64,17 +72,24 @@ jobs:
         with:
           tag_name: latest
           name: "Ultima build (${{ env.VERSIONE }})"
-          body: "Build automatica dall'ultimo commit su main. Link fissi: VMHealthCheck_Portable.zip e VMHealthCheck_Setup.exe"
+          body: "Build automatica dall'ultimo commit su main. Link fissi: VMHealthCheck_Portable.cmd, VMHealthCheck_Portable.zip e VMHealthCheck_Setup.exe, ciascuno con file .sha256 di verifica."
           prerelease: false
           make_latest: true
           files: |
             dist/VMHealthCheck_Portable.zip
+            dist/VMHealthCheck_Portable.zip.sha256
             dist/VMHealthCheck_Portable.cmd
+            dist/VMHealthCheck_Portable.cmd.sha256
             dist/VMHealthCheck_Setup.exe
+            dist/VMHealthCheck_Setup.exe.sha256
       - name: Release per tag v*
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           files: |
             dist/VMHealthCheck_Portable_*.zip
+            dist/VMHealthCheck_Portable_*.zip.sha256
+            dist/VMHealthCheck_Portable.cmd
+            dist/VMHealthCheck_Portable.cmd.sha256
             dist/VMHealthCheck_Setup_*.exe
+            dist/VMHealthCheck_Setup_*.exe.sha256
